@@ -19,6 +19,22 @@ if (pool.pool) { pool.pool.on('connection', (conn) => conn.query('SET NAMES utf8
     if (!cols.length) {
       await pool.query("ALTER TABLE bookroom ADD COLUMN assigned_to VARCHAR(255) NULL DEFAULT ''");
     }
+    const [techActive] = await pool.query("SHOW COLUMNS FROM equip LIKE 'is_active'");
+    if (!techActive.length) {
+      await pool.query('ALTER TABLE equip ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1');
+    }
+    const [techUser] = await pool.query("SHOW COLUMNS FROM equip LIKE 'username'");
+    if (!techUser.length) {
+      await pool.query("ALTER TABLE equip ADD COLUMN username VARCHAR(100) NULL DEFAULT ''");
+    }
+    const [techPass] = await pool.query("SHOW COLUMNS FROM equip LIKE 'password'");
+    if (!techPass.length) {
+      await pool.query("ALTER TABLE equip ADD COLUMN password VARCHAR(255) NULL DEFAULT ''");
+    }
+    const [userActive] = await pool.query("SHOW COLUMNS FROM personaldata LIKE 'is_active'");
+    if (!userActive.length) {
+      await pool.query('ALTER TABLE personaldata ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1');
+    }
   } catch (err) {
     console.warn('ensureColumns (repairsystem):', err.message);
   }

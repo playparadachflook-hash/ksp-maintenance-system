@@ -128,6 +128,7 @@ async function loadMasterLists() {
   document.getElementById('fUnitId').innerHTML = `<option value="0">-- เลือกหน่วยงาน --</option>${unitOptions}`;
 
   document.getElementById('fEquipChecks').innerHTML = techs
+    .filter((t) => Number(t.is_active ?? 1) === 1)
     .map((t) => `<label><input type="checkbox" name="equipCheck" value="${t.row_id}" /> ${esc(t.name)}</label>`)
     .join('');
 }
@@ -737,7 +738,11 @@ async function openAdminActionModal(id) {
   document.getElementById('aaMemo1').value = r.memo1 || '';
 
   document.getElementById('aaEquipChecks').innerHTML = state.technicians
-    .map((t) => `<label><input type="checkbox" name="aaEquip" value="${t.row_id}" ${r.equipIds.includes(String(t.row_id)) ? 'checked' : ''} /> ${esc(t.name)}</label>`)
+    .filter((t) => Number(t.is_active ?? 1) === 1 || r.equipIds.includes(String(t.row_id)))
+    .map((t) => {
+      const inactiveNote = Number(t.is_active ?? 1) === 0 ? ' (ปิดใช้งาน)' : '';
+      return `<label><input type="checkbox" name="aaEquip" value="${t.row_id}" ${r.equipIds.includes(String(t.row_id)) ? 'checked' : ''} /> ${esc(t.name)}${inactiveNote}</label>`;
+    })
     .join('');
 
   document.getElementById('adminActionModal').classList.remove('hidden');
@@ -783,19 +788,41 @@ function renderCategories() {
 
 function renderTechnicians() {
   document.getElementById('techniciansTbody').innerHTML = state.technicians
-    .map(
-      (t) => `
+    .map((t) => {
+      const isActive = Number(t.is_active ?? 1) === 1;
+      const nextVal = isActive ? 0 : 1;
+      return `
       <tr>
         <td>${t.row_id}</td>
         <td><strong>${esc(t.name)}</strong></td>
+        <td>${t.username ? `<code>${esc(t.username)}</code>` : '<span style="color:#94a3b8;">-</span>'}</td>
         <td>${esc(t.tel || '-')}</td>
-        <td>
+        <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" onclick="openMasterModal('technician', ${t.row_id})">แก้ไข</button>
           <button class="btn btn-danger btn-sm" onclick="deleteMaster('technicians', ${t.row_id}, renderTechnicians)">ลบ</button>
         </td>
-      </tr>`
-    )
+        <td style="white-space:nowrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="badge ${isActive ? 'badge-6' : 'badge-0'}">${isActive ? '● ใช้งาน' : '○ ปิดการใช้งาน'}</span>
+            <button type="button" class="btn btn-sm ${isActive ? 'btn-outline' : 'btn-primary'}" onclick="toggleTechStatus(${t.row_id}, ${nextVal})">${isActive ? 'ปิดการใช้งาน' : 'เปิดใช้งาน'}</button>
+          </div>
+        </td>
+      </tr>`;
+    })
     .join('');
+}
+
+async function toggleTechStatus(id, nextActive) {
+  try {
+    await api(`/api/technicians/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: nextActive }),
+    });
+    await loadMasterLists();
+    renderTechnicians();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 function renderUnits() {
@@ -821,8 +848,10 @@ let cachedUsers = [];
 async function loadUsers() {
   cachedUsers = await api('/api/users');
   document.getElementById('usersTbody').innerHTML = cachedUsers
-    .map(
-      (u) => `
+    .map((u) => {
+      const isActive = Number(u.is_active ?? 1) === 1;
+      const nextVal = isActive ? 0 : 1;
+      return `
       <tr>
         <td>${u.row_id}</td>
         <td><strong>${esc(u.title)}${esc(u.fname)} ${esc(u.lname)}</strong></td>
@@ -830,13 +859,31 @@ async function loadUsers() {
         <td>${esc(u.unit_name || '-')}</td>
         <td>${esc(u.telephone || '-')}</td>
         <td><span class="badge ${u.usertype === 'adminn' ? 'badge-1' : 'badge-6'}">${u.usertype === 'adminn' ? 'ช่าง/Admin' : 'ผู้ใช้ทั่วไป'}</span></td>
-        <td>
+        <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" onclick="openMasterModal('user', ${u.row_id})">แก้ไข</button>
           <button class="btn btn-danger btn-sm" onclick="deleteMaster('users', ${u.row_id}, loadUsers)">ลบ</button>
         </td>
-      </tr>`
-    )
+        <td style="white-space:nowrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="badge ${isActive ? 'badge-6' : 'badge-0'}">${isActive ? '● ใช้งาน' : '○ ปิดการใช้งาน'}</span>
+            <button type="button" class="btn btn-sm ${isActive ? 'btn-outline' : 'btn-primary'}" onclick="toggleUserStatus(${u.row_id}, ${nextVal})">${isActive ? 'ปิดการใช้งาน' : 'เปิดใช้งาน'}</button>
+          </div>
+        </td>
+      </tr>`;
+    })
     .join('');
+}
+
+async function toggleUserStatus(id, nextActive) {
+  try {
+    await api(`/api/users/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: nextActive }),
+    });
+    loadUsers();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 function openMasterModal(type, id = null) {
@@ -855,11 +902,20 @@ function openMasterModal(type, id = null) {
       <div class="form-actions"><button class="btn btn-primary full-btn" type="submit">บันทึก</button></div>
     `;
   } else if (type === 'technician') {
-    const item = id ? state.technicians.find((x) => x.row_id === id) : {};
+    const item = id ? state.technicians.find((x) => x.row_id === id) : { is_active: 1 };
+    const isActive = Number(item?.is_active ?? 1) === 1;
     title.textContent = id ? 'แก้ไขข้อมูลช่าง' : 'เพิ่มข้อมูลช่าง';
     form.innerHTML = `
       <div class="form-group"><label>ชื่อ-นามสกุลช่าง *</label><input name="name" required value="${esc(item.name || '')}" /></div>
       <div class="form-group"><label>เบอร์โทร</label><input name="tel" value="${esc(item.tel || '')}" /></div>
+      <div class="form-group"><label>Username (สำหรับเข้าสู่ระบบช่าง)</label><input name="username" value="${esc(item.username || '')}" placeholder="เช่น tech01" autocomplete="off" /></div>
+      <div class="form-group"><label>Password ${id && item.has_password ? '(เว้นว่างหากไม่เปลี่ยน)' : ''}</label><input name="password" type="password" placeholder="${id && item.has_password ? '••••••••' : 'ตั้งรหัสผ่านสำหรับเข้าสู่ระบบ'}" autocomplete="new-password" /></div>
+      <div class="form-group"><label>สถานะการใช้งาน</label>
+        <select name="is_active">
+          <option value="1" ${isActive ? 'selected' : ''}>ใช้งาน (สามารถเข้าสู่ระบบได้)</option>
+          <option value="0" ${!isActive ? 'selected' : ''}>ปิดการใช้งาน (เข้าสู่ระบบไม่ได้)</option>
+        </select>
+      </div>
       <div class="form-actions"><button class="btn btn-primary full-btn" type="submit">บันทึก</button></div>
     `;
   } else if (type === 'unit') {
@@ -873,7 +929,8 @@ function openMasterModal(type, id = null) {
       <div class="form-actions"><button class="btn btn-primary full-btn" type="submit">บันทึก</button></div>
     `;
   } else if (type === 'user') {
-    const item = id ? cachedUsers.find((x) => x.row_id === id) : {};
+    const item = id ? cachedUsers.find((x) => x.row_id === id) : { is_active: 1 };
+    const isActive = Number(item?.is_active ?? 1) === 1;
     title.textContent = id ? 'แก้ไขผู้ใช้งาน' : 'เพิ่มผู้ใช้งาน';
     const unitOpts = state.units.map((u) => `<option value="${u.row_id}" ${u.row_id === item.unit_id ? 'selected' : ''}>${esc(u.unit_name)}</option>`).join('');
     form.innerHTML = `
@@ -888,6 +945,12 @@ function openMasterModal(type, id = null) {
         <select name="usertype">
           <option value="user" ${item.usertype !== 'adminn' ? 'selected' : ''}>ผู้ใช้ทั่วไป</option>
           <option value="adminn" ${item.usertype === 'adminn' ? 'selected' : ''}>ผู้ดูแลระบบ (ช่าง)</option>
+        </select>
+      </div>
+      <div class="form-group"><label>สถานะการใช้งาน</label>
+        <select name="is_active">
+          <option value="1" ${isActive ? 'selected' : ''}>ใช้งาน (สามารถเข้าสู่ระบบได้)</option>
+          <option value="0" ${!isActive ? 'selected' : ''}>ปิดการใช้งาน (เข้าสู่ระบบไม่ได้)</option>
         </select>
       </div>
       <div class="form-actions"><button class="btn btn-primary full-btn" type="submit">บันทึก</button></div>
